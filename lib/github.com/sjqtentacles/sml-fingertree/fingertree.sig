@@ -12,7 +12,10 @@
 
    `viewL` / `viewR` decompose a sequence from the left / right respectively,
    returning `NONE` for the empty sequence. Positions for `index` and `splitAt`
-   are 0-based. *)
+   are 0-based.
+
+   A sequence holds at most 2147483647 elements (reachable, since `append t t`
+   shares structure); `cons`, `snoc` and `append` raise `Size` beyond that. *)
 
 signature FINGERTREE =
 sig
@@ -33,7 +36,9 @@ sig
   val append  : 'a t -> 'a t -> 'a t
 
   val index   : 'a t -> int -> 'a               (* 0-based; raises Subscript *)
-  val splitAt : 'a t -> int -> 'a t * 'a t      (* first i elements, rest *)
+  val splitAt : 'a t -> int -> 'a t * 'a t      (* first i elements, rest;
+                                                   i < 0 acts as 0, and
+                                                   i > length as length *)
 
   val fromList : 'a list -> 'a t
   val toList   : 'a t -> 'a list
