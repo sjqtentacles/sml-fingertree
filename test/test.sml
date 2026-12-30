@@ -111,6 +111,69 @@ struct
       val () = checkBool "split at 0 -> empty left" (true, F.isEmpty lz)
       val () = checkIntList "split at 0 -> full right" (n200, F.toList rz)
 
+      val () = checkBool "split at length -> empty right" (true, F.isEmpty (#2 (F.splitAt t 200)))
+      val () = checkBool "split at ~1 clamps to 0"
+                 (true, let val (l, r) = F.splitAt t ~1
+                        in F.isEmpty l andalso F.toList r = n200 end)
+      val () = checkBool "split at n + 1 clamps to n"
+                 (true, let val (l, r) = F.splitAt t 201
+                        in F.toList l = n200 andalso F.isEmpty r end)
+      val () = checkBool "split empty"
+                 (true, let val (l, r) = F.splitAt (F.empty : int F.t) 0
+                        in F.isEmpty l andalso F.isEmpty r end)
+
+      (* Trees of every length 0..60 built three ways, so that the digits and
+         middle spines differ; both halves are then used as deques. *)
+      val () = section "splitAt: halves are sound trees"
+      fun drainR ft = case F.viewR ft of NONE => [] | SOME (x, ft') => x :: drainR ft'
+      fun halfOk (ft, xs) =
+        F.length ft = length xs
+        andalso F.toList ft = xs
+        andalso drainR ft = List.rev xs
+        andalso List.all (fn i => F.index ft i = List.nth (xs, i))
+                         (List.tabulate (length xs, fn i => i))
+        andalso F.toList (F.append (F.snoc ~1 ft) (F.cons ~2 ft)) = xs @ [~1, ~2] @ xs
+      fun splitsOk (ft, xs) =
+        List.all (fn i =>
+                    let val (l, r) = F.splitAt ft i
+                    in halfOk (l, List.take (xs, i)) andalso halfOk (r, List.drop (xs, i)) end)
+                 (List.tabulate (length xs + 1, fn i => i))
+      val lens = List.tabulate (61, fn n => n)
+      fun bySnoc xs = List.foldl (fn (x, ft) => F.snoc x ft) F.empty xs
+      fun byAppend xs =
+        let val k = length xs div 3
+        in F.append (bySnoc (List.take (xs, k))) (F.fromList (List.drop (xs, k))) end
+      fun allLens build =
+        List.all (fn n => let val xs = fromTo 1 n in splitsOk (build xs, xs) end) lens
+      val () = checkBool "cons-built, every length and position" (true, allLens F.fromList)
+      val () = checkBool "snoc-built, every length and position" (true, allLens bySnoc)
+      val () = checkBool "append-built, every length and position" (true, allLens byAppend)
+
+      (* 2^30 elements by doubling. Splitting one element at a time could not
+         finish here. *)
+      val () = section "huge shared sequences"
+      fun doubled (0, ft) = ft
+        | doubled (k, ft) = doubled (k - 1, F.append ft ft)
+      val two30 = doubled (28, F.fromList [0, 1, 2, 3])
+      val () = checkInt "28 doublings of 4" (1073741824, F.length two30)
+      val (hl, hr) = F.splitAt two30 600000002
+      val () = checkInt "left length" (600000002, F.length hl)
+      val () = checkInt "right length" (473741822, F.length hr)
+      val () = checkIntList "elements around the split" ([1, 2, 3],
+                 [F.last hl, F.head hr, F.index hr 1])
+      val () = checkInt "halves append back" (1073741824, F.length (F.append hl hr))
+
+      val () = section "length limit"
+      fun raisesSize f = (ignore (f ()); false) handle Size => true
+      val almost = #1 (F.splitAt two30 1073741823)
+      val full = F.append two30 almost
+      val () = checkInt "2^31 - 1 elements" (2147483647, F.length full)
+      val () = checkInt "last index" (2, F.index full 2147483646)
+      val () = checkBool "append to 2^31 raises Size" (true, raisesSize (fn () => F.append two30 two30))
+      val () = checkBool "cons past the limit raises Size" (true, raisesSize (fn () => F.cons 0 full))
+      val () = checkBool "snoc past the limit raises Size" (true, raisesSize (fn () => F.snoc 0 full))
+      val () = checkInt "append empty at the limit" (2147483647, F.length (F.append full F.empty))
+
       val () = section "deque behaviour"
       val d = F.snoc 4 (F.snoc 3 (F.cons 1 (F.cons 0 (F.fromList [2]))))
       (* cons 0, cons 1 onto [2] -> [1,0,2]? careful: cons prepends *)

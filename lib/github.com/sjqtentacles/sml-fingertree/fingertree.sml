@@ -85,8 +85,13 @@ struct
     | snocN (Deep (_, pr, m, Four (b, c, d, e)), a) =
         mkDeep (pr, snocN (m, mkNode3 (b, c, d)), Two (e, a))
 
-  fun cons x t = consN (Leaf x, t)
-  fun snoc x t = snocN (t, Leaf x)
+  (* Sharing makes huge lengths cheap to reach (append t t), so the length is
+     capped at the largest 32-bit int instead of overflowing on MLton only. *)
+  val maxLen = 2147483647
+  fun checkRoom (t, extra) = if ftsize t > maxLen - extra then raise Size else ()
+
+  fun cons x t = (checkRoom (t, 1); consN (Leaf x, t))
+  fun snoc x t = (checkRoom (t, 1); snocN (t, Leaf x))
 
   (* ---- views (node level) ---- *)
   fun lheadDigit (One a) = (a, NONE)
@@ -150,7 +155,7 @@ struct
           val mid = nodes (digitToList sf1 @ ts @ digitToList pr2)
         in mkDeep (pr1, app3 (m1, mid, m2), sf2) end
 
-  fun append a b = app3 (a, [], b)
+  fun append a b = (checkRoom (a, ftsize b); app3 (a, [], b))
 
   (* ---- positional lookup ---- *)
   fun lookupNode (Leaf a, _) = a
@@ -188,17 +193,60 @@ struct
     if i < 0 orelse i >= ftsize t then raise Subscript
     else lookupFT (t, i)
 
-  (* ---- split (peel from the front; preserves order, persistent) ---- *)
-  fun splitAt t i =
+  (* ---- split ---- *)
+  fun listToDigit [a] = One a
+    | listToDigit [a, b] = Two (a, b)
+    | listToDigit [a, b, c] = Three (a, b, c)
+    | listToDigit [a, b, c, d] = Four (a, b, c, d)
+    | listToDigit _ = raise Fail "fingertree: digit arity"
+
+  fun listToTree [] = Empty
+    | listToTree ns = digitToTree (listToDigit ns)
+
+  (* `mkDeep` where one digit may have lost all its nodes *)
+  fun deepL' ([], m, sf) = deepL (m, sf)
+    | deepL' (pr, m, sf) = mkDeep (listToDigit pr, m, sf)
+  fun deepR' (pr, m, []) = deepR (pr, m)
+    | deepR' (pr, m, sf) = mkDeep (pr, m, listToDigit sf)
+
+  (* Split around the node holding position i: (nodes before it, i relative to
+     that node, the node, nodes after it). Requires 0 <= i < total size. *)
+  fun splitNodes (ns, i) =
     let
-      val n = ftsize t
-      val k = if i < 0 then 0 else if i > n then n else i
-      fun go (0, left, right) = (left, right)
-        | go (j, left, right) =
-            (case viewL right of
-                 NONE => (left, right)
-               | SOME (x, right') => go (j - 1, snoc x left, right'))
-    in go (k, empty, t) end
+      fun go (_, [], _) = raise Subscript
+        | go (before', n :: rest, i) =
+            let val sn = nsize n
+            in if i < sn then (List.rev before', i, n, rest)
+               else go (n :: before', rest, i - sn) end
+    in go ([], ns, i) end
+
+  (* The same for a tree. Goes down one spine level per step. *)
+  fun splitFT (Empty, _) = raise Subscript
+    | splitFT (Single x, i) = (Empty, i, x, Empty)
+    | splitFT (Deep (_, pr, m, sf), i) =
+        let val spr = dsize pr
+        in if i < spr then
+             let val (l, j, x, r) = splitNodes (digitToList pr, i)
+             in (listToTree l, j, x, deepL' (r, m, sf)) end
+           else
+             let val sm = ftsize m
+             in if i < spr + sm then
+                  let
+                    val (ml, j, xs, mr) = splitFT (m, i - spr)
+                    val (l, j, x, r) = splitNodes (digitToList (nodeToDigit xs), j)
+                  in (deepR' (pr, ml, l), j, x, deepL' (r, mr, sf)) end
+                else
+                  let val (l, j, x, r) = splitNodes (digitToList sf, i - spr - sm)
+                  in (deepR' (pr, m, l), j, x, listToTree r) end
+             end
+        end
+
+  fun splitAt t i =
+    if i <= 0 then (Empty, t)
+    else if i >= ftsize t then (t, Empty)
+    else
+      let val (l, _, x, r) = splitFT (t, i)   (* x is the Leaf at position i *)
+      in (l, consN (x, r)) end
 
   (* ---- conversions ---- *)
   fun fromList xs = List.foldr (fn (x, t) => cons x t) empty xs

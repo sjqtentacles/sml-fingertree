@@ -11,6 +11,9 @@ positional lookup (`index`), and split (`splitAt`), via a cached size measure at
 every node. Every operation is **persistent**: it returns a new tree and never
 mutates its argument, so old versions stay valid.
 
+`splitAt` clamps an out-of-range position to the nearest end. A sequence holds
+at most 2147483647 elements; `cons`, `snoc` and `append` raise `Size` beyond that.
+
 No dependencies, no FFI, no threads, no clock, no randomness: the same inputs
 always produce the same outputs under **MLton** and **Poly/ML**.
 
@@ -114,14 +117,14 @@ examples/
   demo.sml         deque + indexed-sequence walkthrough
 test/
   harness.sml      shared assertion harness
-  test.sml         deque / index / append / split vectors (48 checks)
+  test.sml         deque / index / append / split vectors (71 checks)
   entry.sml / main.sml
 tools/polybuild    Poly/ML build wrapper
 ```
 
 ## Tests
 
-48 deterministic checks, cross-checked against the obvious list model. `toList`
+71 deterministic checks, cross-checked against the obvious list model. `toList`
 of a tree equals the list it was built from (sequential `1..200` and a scrambled
 permutation); `index` agrees with `List.nth` at every position; `append` equals
 list append and is associative; `splitAt` at every boundary `0..200` matches
